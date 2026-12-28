@@ -71,6 +71,10 @@ class StreamsCache(Protocol):  # pragma: no cover
         """Get an iterator of all streams cached under this prefix."""
         ...
 
+    def now(self) -> float:
+        """Return Unix time for deadlines shared across hosts, e.g. via Redis."""
+        return time.time()
+
     def clear_old(self, expire_time_sec: float, current_time: Optional[float] = None, expire_msg: str = "") -> str:
         """Clear old stream IDs to free up memory (in case of many large stream ID strings).
 
@@ -87,7 +91,7 @@ class StreamsCache(Protocol):  # pragma: no cover
 
         """
         if current_time is None:
-            current_time = time.time()
+            current_time = self.now()
 
         # We build a string of keys to remove first since the alternative of looping through the dictionary and
         # removing keys will require that we iterate through a copy of the dictionary's keys which is exactly
@@ -95,7 +99,6 @@ class StreamsCache(Protocol):  # pragma: no cover
         keys_to_remove = []
         for stream_id in self.keys():
             next_valid_time = self[stream_id].next_valid_time
-            # Daylight savings or other time changes might break or trigger this check during the transition period?
             if (next_valid_time + expire_time_sec) < current_time:
                 keys_to_remove.append(stream_id)
 
@@ -131,6 +134,12 @@ class StreamsCacheDict(defaultdict, StreamsCache):  # type: ignore
         if built_dict is None:
             built_dict = {}
         super().__init__(default_factory, built_dict)
+        # Keep deadlines compatible with explicit Unix timestamps while measuring elapsed time monotonically.
+        self._epoch_offset = time.time() - time.monotonic()
+
+    def now(self) -> float:
+        """Advance from the initial wall time independently of subsequent clock adjustments."""
+        return self._epoch_offset + time.monotonic()
 
     def __repr__(self) -> str:
         """Generate printable representation of object."""

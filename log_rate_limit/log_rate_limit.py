@@ -1,7 +1,6 @@
 """Module for the StreamRateLimitFilter class."""
 
 import logging
-import time
 from typing import Any, Literal, Optional, TypedDict
 
 from log_rate_limit.streams import StreamID, StreamsCache, StreamsCacheDict, StreamsCacheRedis
@@ -206,7 +205,7 @@ class StreamRateLimitFilter(logging.Filter):
 
         """
         if current_time is None:
-            current_time = time.time()
+            current_time = self._streams.now()
         # Allow if enough time has passed since the last log message for this stream (or if this is the first message
         # for this stream - in which case next_valid_time should get the default value of 0).
         next_valid_time = self._streams[stream_id].next_valid_time
@@ -234,7 +233,7 @@ class StreamRateLimitFilter(logging.Filter):
         if override_period_sec is None:
             override_period_sec = self._period_sec
         if current_time is None:
-            current_time = time.time()
+            current_time = self._streams.now()
         self._streams[stream_id].next_valid_time = current_time + override_period_sec
 
     def _get_default_stream_id(self, record: logging.LogRecord) -> StreamID:
@@ -247,13 +246,13 @@ class StreamRateLimitFilter(logging.Filter):
         return default_stream_id
 
     def _check_expiry(self, expire_offset_sec: float, expire_msg: str) -> str:
-        current_time = time.time()
+        current_time = self._streams.now()
         # Global check - not specifically related to the current stream being processed, and could affect other
         # streams.
         srl_expire_note = ""
         if self._next_expire_check_time is None or current_time > self._next_expire_check_time:
             # Check and clear from memory any stream data that has expired.
-            srl_expire_note = self._streams.clear_old(expire_offset_sec, expire_msg=expire_msg)
+            srl_expire_note = self._streams.clear_old(expire_offset_sec, current_time, expire_msg)
             self._next_expire_check_time = current_time + self._expire_check_sec
         return srl_expire_note
 
